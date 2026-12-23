@@ -189,6 +189,10 @@ void delay_ms(uint16_t ms);
 #include "stm32/tx-hal-WioE5-Mini-wle5jc.h"
 #endif
 
+#ifdef TX_WIO_E5_MINI_USB_MAVLINK_WLE5JC
+#include "stm32/tx-hal-WioE5-Mini-usb-mavlink-wle5jc.h"
+#endif
+
 //-- EByte MBL Evaluation Kits
 
 #ifdef RX_E77_MBLKIT_WLE5CC

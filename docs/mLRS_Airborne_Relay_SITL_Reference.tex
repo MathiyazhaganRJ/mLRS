@@ -1,0 +1,259 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[scale=0.86,medium]{plex-mono}
+\renewcommand{\familydefault}{\ttdefault}
+\usepackage{amsmath}
+\usepackage[a4paper,top=14mm,bottom=14mm,left=15mm,right=15mm,includeheadfoot,headsep=6mm,footskip=8mm]{geometry}
+\usepackage{fancyvrb}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{etoolbox}
+
+\fvset{
+  fontsize=\fontsize{9.5}{12.8}\selectfont,
+  xleftmargin=8pt,
+  commandchars=\\\{\}
+}
+\BeforeBeginEnvironment{Verbatim}{\vspace{0pt}}
+\AfterEndEnvironment{Verbatim}{\vspace{3pt}}
+
+\titleformat{\section}
+  {\normalfont\large\ttfamily\fontseries{sb}\selectfont}
+  {\thesection.}{0.55em}{}
+\titlespacing*{\section}{0pt}{9pt}{3pt}
+
+\titleformat{\subsection}
+  {\normalfont\normalsize\ttfamily\fontseries{sb}\selectfont}
+  {}{0pt}{}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+
+\setlist[itemize]{leftmargin=16pt, itemsep=1.5pt, topsep=1pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=18pt, itemsep=1.5pt, topsep=1pt, parsep=0pt}
+
+\renewcommand{\arraystretch}{1.16}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.5pt}
+\fancyhead[L]{\small\ttfamily MLRS AIRBORNE RELAY, MULTI-AIRCRAFT SITL \& TCP/UDP REFERENCE}
+\fancyhead[R]{}
+\fancyfoot[C]{\small\ttfamily Page \thepage}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\sloppy
+
+\begin{document}
+
+\begin{center}
+  {\Large\ttfamily\fontseries{sb}\selectfont MLRS AIRBORNE RELAY, MULTI-AIRCRAFT SITL \& TCP/UDP REFERENCE}
+\end{center}
+\vspace{2pt}
+\hrule
+\vspace{8pt}
+
+%----------------------------------------------------------------------
+\section{SYSTEM ARCHITECTURE: DUAL-RADIO CROSS-BAND RELAY}
+{\small\ttfamily What is a "Hop"? A hop is one wireless RF link (one TX-to-RX jump). A relay uses 2 hops.}
+
+\noindent mLRS does not yet implement a single-radio TDMA repeater (open TODO in \texttt{todo.h}). The standard UAV architecture is a \textbf{Point 2 Dual-Radio Relay}: two independent RF links (\textbf{Hop 1}: Ground $\leftrightarrow$ Relay, and \textbf{Hop 2}: Relay $\leftrightarrow$ Far Aircraft) bridged back-to-back on the relay aircraft.
+
+\begin{Verbatim}
+[Ground GCS]     [Hop 1: 433 MHz]      [Relay (SYSID 2)]     [Hop 2: 2.4 GHz]     [Far (SYSID 1)]
+TX-1 (mlrs.1) ~~~~~~~~~~~~~~~~~~> RX-1 -> SER1 (FC) SER2 -> TX-2 (mlrs.2) ~~~~~~~~~~~~~~~> RX-2 -> FC
+\end{Verbatim}
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Node} & \textbf{Role} & \textbf{Recommended Band} & \textbf{Bind Phrase} \\
+\midrule
+Ground Station      & \texttt{TX-1} & 433 MHz (or 868/915 MHz) & \texttt{mlrs.1} \\
+Relay Aircraft      & \texttt{RX-1} & 433 MHz (or 868/915 MHz) & \texttt{mlrs.1} \\
+Relay Aircraft      & \texttt{TX-2} & 2.4 GHz                  & \texttt{mlrs.2} \\
+Target (Far) Craft  & \texttt{RX-2} & 2.4 GHz                  & \texttt{mlrs.2} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Critical RF \& Wiring Rules}
+\begin{itemize}
+  \item \textbf{Cross-Band Isolation:} Use \emph{different} bands on Hop 1 and Hop 2 so \texttt{TX-2} transmit bursts do not desense \texttt{RX-1} sitting centimeters away on the relay airframe.
+  \item \textbf{Separate Bind Phrases:} Hop 1 (\texttt{mlrs.1}) and Hop 2 (\texttt{mlrs.2}) must use distinct \texttt{BIND\_PHRASE} values.
+  \item \textbf{Antenna \& Power Hygiene:} Separate \texttt{RX-1} and \texttt{TX-2} antennas (e.g., nose vs.\ tail) and power both radios from a dedicated 5\,V BEC ($\ge 1\,\text{A}$ headroom).
+  \item \textbf{Option A (ArduPilot Routed — Recommended):} Wire \texttt{RX-1} $\rightarrow$ Relay FC \texttt{SERIAL1} and \texttt{TX-2} $\rightarrow$ Relay FC \texttt{SERIAL2}. ArduPilot routes MAVLink by \texttt{SYSID}, letting one GCS control both aircraft.
+  \item \textbf{Option B (Direct Bridge):} Cross-wire \texttt{RX-1} Serial \texttt{TX/RX} $\leftrightarrow$ \texttt{TX-2} Serial \texttt{RX/TX} (and optionally \texttt{RX-1 OUT (SBUS)} $\rightarrow$ \texttt{TX-2 IN} if an \texttt{IN}-capable TX is used).
+\end{itemize}
+
+%----------------------------------------------------------------------
+\clearpage
+\section{ARDUPILOT \& MLRS CONFIGURATION PARAMETERS}
+\noindent Configure unique System IDs on each Flight Controller and matching serial/link modes on both mLRS hops.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{System} & \textbf{Parameter} & \textbf{Recommended Value} \\
+\midrule
+Far Aircraft FC     & \texttt{SYSID\_THISMAV}                      & \texttt{1} \\
+Far Aircraft FC     & \texttt{SERIAL1\_PROTOCOL} / \texttt{BAUD}   & \texttt{2} (MAVLink2) / \texttt{57} (57600) \\
+\midrule
+Relay Aircraft FC   & \texttt{SYSID\_THISMAV}                      & \texttt{2} (or \texttt{10} to stand out) \\
+Relay Aircraft FC   & \texttt{SERIAL1\_PROTOCOL} / \texttt{BAUD}   & \texttt{2} (to \texttt{RX-1}) / \texttt{57} \\
+Relay Aircraft FC   & \texttt{SERIAL2\_PROTOCOL} / \texttt{BAUD}   & \texttt{2} (to \texttt{TX-2}) / \texttt{57} \\
+\midrule
+Both mLRS Hops      & \texttt{TX\_SER\_BAUD} / \texttt{RX\_SER\_BAUD} & \texttt{57600} (\texttt{3}) \\
+Both mLRS Hops      & \texttt{RX\_SER\_LINK}                       & \texttt{mavlinkX} ($\approx 40\%$ compression) \\
+Both mLRS Hops      & \texttt{MODE}                                & \texttt{50 Hz} or \texttt{19 Hz} (max range) \\
+\midrule
+Shared Hop 1 Rates  & \texttt{SR1\_POSITION}, \texttt{EXTRA1}, \texttt{EXTRA2}, \texttt{EXT\_STAT} & \texttt{2 Hz} (\texttt{SR1\_RC\_CHAN = 1}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent \textit{Note:} Never leave both FCs at \texttt{SYSID\_THISMAV = 1}, or Mission Planner will merge both aircraft into a single jumping icon. Save mLRS CLI changes via \texttt{\#\#\#} (115200 baud) using \texttt{pstore}.
+
+%----------------------------------------------------------------------
+\section{SITL PORT MAPPING, TCP VS UDP \& WSL2 NETWORKING}
+\noindent ArduPilot SITL exposes each simulated FC serial port as a TCP server using a fixed formula:
+\[
+\text{Base Port}(I) = 5760 + 10 \times I, \qquad \text{SERIAL0} = \text{Base} + 0, \qquad \text{SERIAL1} = \text{Base} + 2, \qquad \text{SERIAL2} = \text{Base} + 3
+\]
+\noindent (Port $\text{Base} + 1$, e.g., \texttt{5761} / \texttt{5771}, is skipped internally by SITL.)
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{FC Port} & \textbf{Real Hardware} & \textbf{Instance 0 (\texttt{-I 0}, Far, \texttt{SYSID 1})} & \textbf{Instance 1 (\texttt{-I 1}, Relay, \texttt{SYSID 2})} \\
+\midrule
+\texttt{SERIAL0} & USB            & \texttt{5760}                         & \texttt{5770} \;(\textit{Mission Planner connects here}) \\
+\texttt{SERIAL1} & \texttt{TELEM1}& \texttt{5762} \;(\textit{Bridge IN})  & \texttt{5772} \;(\textit{Bridge OUT — default MAVLink2}) \\
+\texttt{SERIAL2} & \texttt{TELEM2}& \texttt{5763}                         & \texttt{5773} \;(\textit{Alt.\ Bridge OUT if SERIAL1 used}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{TCP vs.\ UDP \& Normal SITL Startup Ports}
+\begin{itemize}
+  \item \textbf{TCP (\texttt{5760}, \texttt{5762}, \texttt{5770}, \texttt{5773}):} Connection-oriented 1-to-1 serial wire (Server waits, Client dials). The server must start before the client connects. Two TCP servers (\texttt{5762} and \texttt{5773}) cannot connect unless one uses \texttt{tcpclient:} or a bridge (\texttt{mavproxy.py}) dials both.
+  \item \textbf{UDP (\texttt{14550}, \texttt{14551}):} Connectionless broadcast ("postcards"). Start order does not matter, dropped packets do not stall the stream, and multiple GCS windows can listen simultaneously.
+  \item \textbf{Default \texttt{sim\_vehicle.py} Startup (without \texttt{--no-mavproxy}):} Automatically launches \texttt{mavproxy.py} with three ports:
+    \begin{itemize}
+      \item \texttt{--master tcp:127.0.0.1:5760} — MAVLink telemetry/commands from FC \texttt{SERIAL0}.
+      \item \texttt{--out <WSL\_HOST\_IP>:14550} (e.g., \texttt{172.23.160.1:14550}) — UDP copy forwarded from WSL2 to Windows Mission Planner.
+      \item \texttt{--sitl 127.0.0.1:5501} — Dedicated UDP port for RC stick / joystick PWM input (not MAVLink).
+    \end{itemize}
+\end{itemize}
+
+%----------------------------------------------------------------------
+\clearpage
+\section{2-AIRCRAFT SITL SIMULATION COMMANDS (LOCATION: \texttt{-L RJ})}
+\noindent Two ways to wire Far \texttt{SERIAL1} (\texttt{5762}) to Relay \texttt{SERIAL1} (\texttt{5772}) at location \texttt{-L RJ} (\texttt{SERIAL1\_PROTOCOL = 2} is enabled by default on both FCs):
+
+\subsection*{Method A: Direct \texttt{tcpclient} Link (2 Terminals Only — No Bridge)}
+\begin{Verbatim}
+Terminal 1 (Start FIRST — Far, SYSID 1):
+  \textbf{sim_vehicle.py -v ArduPlane -I 0 --sysid 1 -L RJ --no-mavproxy}
+
+Terminal 2 (Start AFTER Terminal 1 boots — Relay, SYSID 2):
+  \textbf{sim_vehicle.py -v ArduPlane -I 1 --sysid 2 -L RJ --no-mavproxy -A "--serial1=tcpclient:127.0.0.1:5762"}
+\end{Verbatim}
+\noindent \textit{How it works:} \texttt{-A} passes the argument to \texttt{arduplane}; \texttt{--serial1=tcpclient:127.0.0.1:5762} makes Relay \texttt{SERIAL1} dial Far \texttt{SERIAL1} (\texttt{5762}) like a direct virtual wire. Terminal 1 must be listening on \texttt{5762} before Terminal 2 starts. (Omit \texttt{--no-mavproxy} on Terminal 2 if you prefer connecting Mission Planner via \textbf{UDP \texttt{14550}} instead of \textbf{TCP \texttt{5770}}.)
+
+\subsection*{Method B: MAVProxy Bridge (3 Terminals — Works on All SITL Builds)}
+\begin{Verbatim}
+Terminal 1 (Far, SYSID 1)   : \textbf{sim_vehicle.py -v ArduPlane -I 0 --sysid 1 -L RJ --no-mavproxy}
+Terminal 2 (Relay, SYSID 2) : \textbf{sim_vehicle.py -v ArduPlane -I 1 --sysid 2 -L RJ --no-mavproxy}
+Terminal 3 (Hop 2 Bridge)   : \textbf{mavproxy.py --master=tcp:127.0.0.1:5762 --out=tcp:127.0.0.1:5772}
+\end{Verbatim}
+\noindent \textit{Note:} Do not mix Method A and Method B (if \texttt{tcpclient:} is passed, SITL does not open \texttt{5772}/\texttt{5773} as a server). Use \texttt{5773} (\texttt{--serial2}) only if \texttt{SERIAL1} is reserved. \texttt{SYSID} (\texttt{1}--\texttt{254}, avoid \texttt{255}) is independent of \texttt{-I} / TCP port, so you may cross-assign IDs freely. Optionally pass \texttt{-l lat,lon,alt,hdg} on Instance 1 to offset its spawn by $\sim 50\text{ m}$.
+
+\subsection*{Mission Planner Connection \& Dropdown Decoding}
+\noindent Connect Mission Planner \textbf{only} to \textbf{TCP $\rightarrow$ \texttt{127.0.0.1} $\rightarrow$ \texttt{5770}}, and verify both \texttt{System 1} and \texttt{System 2} appear in \texttt{Ctrl+F} $\rightarrow$ \texttt{MAVLink Inspector}.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Dropdown Entry} & \textbf{Meaning} & \textbf{Action} \\
+\midrule
+\texttt{TCP5770-1-FIXED WING} & Far Plane (\texttt{SYSID 1}) routed via Relay   & \textbf{Use} (Far control/HUD) \\
+\texttt{TCP5770-2-FIXED WING} & Relay Plane (\texttt{SYSID 2})                   & \textbf{Use} (Relay control/HUD) \\
+\texttt{TCP5770-255-230}      & MAVProxy bridge heartbeat (\texttt{SYSID 255})   & Ignore (absent on real mLRS) \\
+\texttt{UDP14550-1 / -2}      & Cached entries from prior UDP 14550 session      & Ignore / restart Mission Planner \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%----------------------------------------------------------------------
+\section{DUAL-SCREEN / MULTI-GCS MAVLINK MIRRORING}
+\noindent Monitor and control \texttt{SYSID 1} (Screen 1) and \texttt{SYSID 2} (Screen 2) simultaneously on two monitors or two PCs:
+
+\subsection*{Method 1: Mission Planner Built-in Mirror}
+\begin{enumerate}
+  \item \textbf{Window 1 (Screen 1):} Connect to \texttt{TX-1} COM port (real hardware) or \texttt{TCP 127.0.0.1:5770} (SITL).
+  \item Press \texttt{Ctrl+F} $\rightarrow$ \texttt{Mavlink}: set Type = \texttt{UDP}, Host = \texttt{127.0.0.1} (or 2nd PC IP), Port = \texttt{14551}, and start.
+  \item \textbf{Window 2 (Screen 2):} Connect via \texttt{UDP} on port \texttt{14551}.
+  \item Lock Window 1's top-right dropdown to \texttt{SYSID 1} (Far) and Window 2's dropdown to \texttt{SYSID 2} (Relay).
+\end{enumerate}
+
+\subsection*{Method 2: MAVProxy Splitter (SITL or Real mLRS Hardware)}
+\begin{Verbatim}
+SITL : \textbf{mavproxy.py --master=tcp:127.0.0.1:5770 --out=udp:127.0.0.1:14550 --out=udp:127.0.0.1:14551}
+Real : \textbf{mavproxy.py --master=COM19,115200 --out=udp:127.0.0.1:14550 --out=udp:127.0.0.1:14551}
+\end{Verbatim}
+\noindent Connect Screen 1 to \texttt{UDP 14550} (\texttt{SYSID 1}) and Screen 2 to \texttt{UDP 14551} (\texttt{SYSID 2}).
+
+%----------------------------------------------------------------------
+\section{SECURITY \& AES ENCRYPTION NOTES}
+\begin{itemize}
+  \item \textbf{Stock mLRS:} Uses a 6-character \texttt{BindPhrase} + \texttt{FrameSyncWord} + CRC for link separation, not cryptographic encryption.
+  \item \textbf{Zero-Mod Security:} Enable \textbf{MAVLink 2 Signing} in ArduPilot and Mission Planner to authenticate commands and prevent hijacking without modifying mLRS firmware.
+  \item \textbf{Custom \texttt{AES-128-CTR}:} Both \texttt{tTxFrame} and \texttt{tRxFrame} in \texttt{frame\_types.h} are fixed at \textbf{91 bytes} (2-byte \texttt{sync\_word} + 89-byte body). Encrypting bytes \texttt{2..90} with \texttt{AES-128-CTR} preserves the exact 91-byte frame size (zero LoRa Time-on-Air overhead) and executes in $\sim 50$--$100\,\mu\text{s}$ on RP2040 / STM32L4, fitting comfortably inside the 20\,ms (50\,Hz) slot.
+\end{itemize}
+
+%----------------------------------------------------------------------
+\clearpage
+\section{VERIFIED HARDWARE SETUP: WIO-E5 (HOP 1) + E28-F103 (HOP 2)}
+{\small\ttfamily Pin-to-pin wiring, CLI access, and live Far Plane RSSI/LQ monitoring.}
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Hop} & \textbf{Hardware} & \textbf{Band / Ver} & \textbf{Bind / ID} & \textbf{UART / CLI Port} \\
+\midrule
+Hop 1 & \texttt{Wio-E5 Mini} (\texttt{wle5jc}) & Sub-GHz / \texttt{v1.4.04} & \texttt{mlrs.1} / \texttt{52} & USB-C \texttt{PB6/PB7} (\texttt{\#\#\#} or \texttt{BOOT PB13}) \\
+Hop 2 & \texttt{E28-F103} (\texttt{Karshak-e28}) & 2.4\,GHz / \texttt{v1.4.01} & \texttt{mlrs.0} / \texttt{51} & \texttt{UART2 PA2/PA3} (hold \texttt{PC13} at boot) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Hardware Wiring (Option A — ArduPilot Routed)}
+\begin{itemize}
+  \item \textbf{Ground (\texttt{Wio-E5 TX-1}):} Custom \texttt{DEVICE\_HAS\_COM\_ON\_SERIAL} build shares onboard USB-C (\texttt{PB6/PB7}) for MAVLink (default, \texttt{115200}) and CLI (\texttt{\#\#\#} or hold \texttt{BOOT PB13} at power-on; \texttt{RST} only reboots).
+  \item \textbf{Relay FC (\texttt{SYSID 2}):} \texttt{Wio-E5 RX-1 PA2/PA3} $\leftrightarrow$ \texttt{SERIAL1} (\texttt{57600}); \texttt{E28 TX-2 PA2/PA3} $\leftrightarrow$ \texttt{SERIAL2} (\texttt{115200} default on \texttt{Karshak-e28-f103}).
+  \item \textbf{Far FC (\texttt{SYSID 1}):} \texttt{E28 RX-2 PA2/PA3} $\leftrightarrow$ \texttt{SERIAL1} (\texttt{57600} default); optional \texttt{PB6 (OUT)} $\rightarrow$ \texttt{RCIN}.
+\end{itemize}
+
+\subsection*{Separating Hop 1 vs.\ Hop 2 RSSI \& Far Plane Link Quality}
+\begin{itemize}
+  \item \textbf{Avoid \texttt{SYSID 51} Collision:} On \texttt{Wio-E5} CLI, run \texttt{p RX\_MAV\_SYSTEM\_ID = 1} and \texttt{pstore} (\texttt{52}). \textbf{Vehicle 52} then represents Hop 1 (\texttt{Wio-E5}) and \textbf{Vehicle 51} represents Hop 2 (\texttt{E28-F103}).
+  \item \textbf{Why \texttt{Vehicle 51} Shows \texttt{HEARTBEAT} Without \texttt{RADIO\_STATUS (\#109)}:} ArduPilot forwards \texttt{HEARTBEAT (\#0)} across serial ports, but consumes \texttt{RADIO\_STATUS (\#109)} locally and does \emph{not} forward it through \texttt{Relay FC} to Ground.
+  \item \textbf{3 Ways to Monitor Hop 2 (\texttt{E28}) RSSI/LQ on Ground:}
+    \begin{enumerate}
+      \item \textbf{RC Channel Mapping (No Firmware Change):} Wire \texttt{E28 RX-2 PB6} $\rightarrow$ \texttt{Far FC RCIN}, map \texttt{RX\_OUT\_RSSI\_CH}/\texttt{LQ\_CH} (or CRSF), and set \texttt{RSSI\_TYPE = 2} on Far FC.
+      \item \textbf{Direct UART Bridge (Option B):} Bypass \texttt{Relay FC} so \texttt{\#109} passes un-intercepted.
+      \item \textbf{\texttt{NAMED\_VALUE\_INT (\#251)} on \texttt{E28 TX-2} (Zero Extra Wires):} Inject 1\,Hz \texttt{FAR\_RSSI}, \texttt{FAR\_REMRSS}, and \texttt{FAR\_LQ} ($\approx 30\text{ B/s}$, $< 2\%$ bandwidth, zero Hop 2 RF airtime). ArduPilot forwards \texttt{\#251} to Mission Planner (\texttt{Vehicle 51 -> Comp 68} and \texttt{Quick} tab) without harming RC or RF stability.
+    \end{enumerate}
+\end{itemize}
+
+\end{document}

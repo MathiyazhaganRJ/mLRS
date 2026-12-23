@@ -183,6 +183,15 @@ The default selection of frequency bands can be overruled by feature defines.
   //#define FREQUENCY_BAND_866_MHZ_IN
 #endif
 
+#ifdef TX_WIO_E5_MINI_USB_MAVLINK_WLE5JC
+  #define DEVICE_NAME "WioE5 Mini USB MAV"
+  #define DEVICE_IS_TRANSMITTER
+  #define DEVICE_HAS_SX126x
+  #define FREQUENCY_BAND_868_MHZ
+  #define FREQUENCY_BAND_915_MHZ_FCC
+  //#define FREQUENCY_BAND_866_MHZ_IN
+#endif
+
 
 //-- EByte MBL Evaluation Kits
 
